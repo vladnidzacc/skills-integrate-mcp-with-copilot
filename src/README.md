@@ -5,7 +5,8 @@ A super simple FastAPI application that allows students to view and sign up for 
 ## Features
 
 - View all available extracurricular activities
-- Sign up for activities
+- Teacher login for managing student registrations
+- Staff-only signup and unregister controls
 
 ## Getting Started
 
@@ -25,12 +26,23 @@ A super simple FastAPI application that allows students to view and sign up for 
    - API documentation: http://localhost:8000/docs
    - Alternative documentation: http://localhost:8000/redoc
 
+4. For local testing, log in with the development teacher account:
+   - Username: `admin`
+   - Password: `admin`
+
+The account credentials are read from `src/teachers.json`. Replace the development
+account and password hash before deploying the application.
+
 ## API Endpoints
 
 | Method | Endpoint                                                          | Description                                                         |
 | ------ | ----------------------------------------------------------------- | ------------------------------------------------------------------- |
 | GET    | `/activities`                                                     | Get all activities with their details and current participant count |
+| GET    | `/admin/status`                                                   | Report whether the browser has a teacher session                     |
+| POST   | `/admin/login?username=admin&password=admin`                      | Start a teacher session                                             |
+| POST   | `/admin/logout`                                                   | End a teacher session                                               |
 | POST   | `/activities/{activity_name}/signup?email=student@mergington.edu` | Sign up for an activity                                             |
+| DELETE | `/activities/{activity_name}/unregister?email=student@mergington.edu` | Remove a student from an activity (teachers only)               |
 
 ## Data Model
 

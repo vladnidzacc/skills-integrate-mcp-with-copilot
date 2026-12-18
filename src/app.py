@@ -5,11 +5,14 @@ A super simple FastAPI application that allows students to view and sign up
 for extracurricular activities at Mergington High School.
 """
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import RedirectResponse
+import hashlib
+import json
 import os
 from pathlib import Path
+import secrets
 
 app = FastAPI(title="Mergington High School API",
               description="API for viewing and signing up for extracurricular activities")
@@ -18,6 +21,27 @@ app = FastAPI(title="Mergington High School API",
 current_dir = Path(__file__).parent
 app.mount("/static", StaticFiles(directory=os.path.join(Path(__file__).parent,
           "static")), name="static")
+
+teachers_file = current_dir / "teachers.json"
+admin_sessions = set()
+
+
+def load_teachers():
+    if not teachers_file.exists():
+        return {}
+    with open(teachers_file, "r", encoding="utf-8") as file:
+        data = json.load(file)
+    return {teacher["username"]: teacher for teacher in data["teachers"]}
+
+
+def is_admin(request: Request) -> bool:
+    session_token = request.cookies.get("admin_session")
+    return session_token in admin_sessions
+
+
+def require_admin(request: Request):
+    if not is_admin(request):
+        raise HTTPException(status_code=401, detail="Teacher login required")
 
 # In-memory activity database
 activities = {
@@ -88,9 +112,45 @@ def get_activities():
     return activities
 
 
+@app.get("/admin/status")
+def admin_status(request: Request):
+    return {"is_admin": is_admin(request)}
+
+
+@app.post("/admin/login")
+def admin_login(request: Request, username: str, password: str):
+    password_hash = hashlib.sha256(password.encode("utf-8")).hexdigest()
+    teacher = load_teachers().get(username)
+
+    if not teacher or teacher["password_hash"] != password_hash:
+        raise HTTPException(status_code=401, detail="Invalid username or password")
+
+    session_token = secrets.token_urlsafe(32)
+    admin_sessions.add(session_token)
+
+    response = RedirectResponse(url="/static/index.html", status_code=303)
+    response.set_cookie(
+        key="admin_session",
+        value=session_token,
+        httponly=True,
+        samesite="lax",
+    )
+    return response
+
+
+@app.post("/admin/logout")
+def admin_logout(request: Request):
+    session_token = request.cookies.get("admin_session")
+    admin_sessions.discard(session_token)
+    response = RedirectResponse(url="/static/index.html", status_code=303)
+    response.delete_cookie("admin_session")
+    return response
+
+
 @app.post("/activities/{activity_name}/signup")
-def signup_for_activity(activity_name: str, email: str):
-    """Sign up a student for an activity"""
+def signup_for_activity(activity_name: str, email: str, request: Request):
+    """Sign up a student for an activity."""
+    require_admin(request)
     # Validate activity exists
     if activity_name not in activities:
         raise HTTPException(status_code=404, detail="Activity not found")
@@ -111,8 +171,9 @@ def signup_for_activity(activity_name: str, email: str):
 
 
 @app.delete("/activities/{activity_name}/unregister")
-def unregister_from_activity(activity_name: str, email: str):
-    """Unregister a student from an activity"""
+def unregister_from_activity(activity_name: str, email: str, request: Request):
+    """Unregister a student from an activity."""
+    require_admin(request)
     # Validate activity exists
     if activity_name not in activities:
         raise HTTPException(status_code=404, detail="Activity not found")
